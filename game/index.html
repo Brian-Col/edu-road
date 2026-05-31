@@ -1,0 +1,1127 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Permainan Edukasi Lalu Lintas</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            grass: '#76B82D',
+            road: '#3D3D3D',
+            tileWhite: '#F5F5F5',
+            tileYellow: '#FDD835',
+            tileBlue: '#4FC3F7',
+          },
+          fontFamily: { game: ['"Segoe UI"', 'system-ui', 'sans-serif'] },
+          animation: {
+            'dice-shake': 'diceShake 0.5s ease-in-out',
+            'pawn-hop': 'pawnHop 0.35s ease-out',
+            'confetti': 'confetti 1.2s ease-out forwards',
+            'token-pulse': 'tokenPulse 0.6s ease-out',
+          },
+          keyframes: {
+            diceShake: {
+              '0%,100%': { transform: 'rotate(0deg) scale(1)' },
+              '25%': { transform: 'rotate(-14deg) scale(1.12)' },
+              '75%': { transform: 'rotate(14deg) scale(1.12)' },
+            },
+            pawnHop: {
+              '0%': { transform: 'translate(-50%, -50%) scale(1)' },
+              '50%': { transform: 'translate(-50%, -68%) scale(1.1)' },
+              '100%': { transform: 'translate(-50%, -50%) scale(1)' },
+            },
+            confetti: {
+              '0%': { opacity: 1, transform: 'translateY(0) rotate(0deg)' },
+              '100%': { opacity: 0, transform: 'translateY(140px) rotate(720deg)' },
+            },
+            tokenPulse: {
+              '0%,100%': { transform: 'scale(1)' },
+              '50%': { transform: 'scale(1.35)' },
+            },
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    body { font-family: 'Segoe UI', system-ui, sans-serif; }
+    /* Full board canvas — jalan.jpeg (1027×498) */
+    #game-board {
+      background-image: url('Assets/jalan.jpeg');
+      background-size: 100% 100%;
+      background-position: center;
+      background-repeat: no-repeat;
+      min-height: 280px;
+    }
+    /* Invisible path markers — dots are drawn on jalan.jpeg */
+    .tile-dot {
+      opacity: 0;
+      pointer-events: none;
+      background: transparent !important;
+      border: none !important;
+      box-shadow: none !important;
+      z-index: 5;
+    }
+    .tile-dot.active-tile {
+      opacity: 1;
+      width: 0.875rem;
+      height: 0.875rem;
+      border-radius: 9999px;
+      background: transparent !important;
+      border: 2px solid rgba(255,255,255,.9) !important;
+      box-shadow: 0 0 0 2px rgba(253,216,53,.6), 0 0 14px 4px rgba(253,216,53,.75) !important;
+      transform: translate(-50%, -50%) scale(1.1);
+    }
+    .pawn-img {
+      filter: drop-shadow(0 3px 6px rgba(0,0,0,.5));
+      /* Anchor pawn “tire” to dot center */
+      transform: translate(-50%, -88%);
+      transition: left 0.3s ease-in-out, top 0.3s ease-in-out;
+      will-change: left, top;
+    }
+    .pawn-p1 { filter: drop-shadow(0 3px 6px rgba(0,0,0,.5)); }
+    .pawn-p2 { filter: drop-shadow(0 3px 6px rgba(0,0,0,.5)) hue-rotate(195deg) saturate(1.15); }
+    .pawn-p3 { filter: drop-shadow(0 3px 6px rgba(0,0,0,.5)) hue-rotate(85deg) saturate(1.2); }
+    .pawn-p4 { filter: drop-shadow(0 3px 6px rgba(0,0,0,.5)) hue-rotate(295deg) saturate(1.1); }
+    .token-icon { object-fit: contain; }
+    .board-scroll { scrollbar-width: thin; }
+    .dice-penalty { animation: tokenPulse 0.8s ease-out infinite; }
+  </style>
+</head>
+<body class="bg-slate-900 text-white min-h-screen font-game">
+
+  <!-- ========== SETUP SCREEN ========== -->
+  <div id="setup-screen" class="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-grass/30 via-slate-900 to-slate-900">
+    <div class="max-w-lg w-full bg-slate-800/90 backdrop-blur rounded-2xl shadow-2xl border border-slate-600 p-8">
+      <h1 class="text-3xl font-bold text-center text-lime-400 mb-2">Edukasi Lalu Lintas</h1>
+      <p class="text-slate-300 text-center text-sm mb-8">Permainan papan digital — belajar aturan jalan sambil bersaing menuju garis FINISH.</p>
+
+      <label class="block text-sm font-medium text-slate-300 mb-2">Jumlah Pemain (2–4)</label>
+      <div class="flex gap-2 mb-6" id="player-count-btns">
+        <button type="button" data-count="2" class="count-btn flex-1 py-3 rounded-xl border-2 border-lime-500 bg-lime-500/20 font-bold">2</button>
+        <button type="button" data-count="3" class="count-btn flex-1 py-3 rounded-xl border-2 border-slate-600 hover:border-lime-500 font-bold">3</button>
+        <button type="button" data-count="4" class="count-btn flex-1 py-3 rounded-xl border-2 border-slate-600 hover:border-lime-500 font-bold">4</button>
+      </div>
+
+      <div id="name-inputs" class="space-y-3 mb-8"></div>
+
+      <button id="start-game-btn" type="button"
+        class="w-full py-4 rounded-xl bg-lime-500 hover:bg-lime-400 text-slate-900 font-bold text-lg shadow-lg transition">
+        Mulai Permainan
+      </button>
+    </div>
+  </div>
+
+  <!-- ========== GAME SCREEN ========== -->
+  <div id="game-screen" class="hidden min-h-screen flex flex-col">
+    <header class="bg-slate-800/95 border-b border-slate-600 px-4 py-3 flex flex-wrap items-center justify-between gap-3 z-20">
+      <div class="flex flex-col gap-0.5">
+        <span id="turn-indicator" class="text-sm font-semibold text-lime-400"></span>
+        <span id="phase-label" class="text-xs text-slate-400"></span>
+        <span id="energy-warning" class="hidden text-xs text-amber-400 font-medium"></span>
+      </div>
+      <div class="flex items-center gap-3">
+        <div class="text-center">
+          <div id="dice-display"
+            class="dice-face w-14 h-14 rounded-xl bg-white text-slate-900 flex items-center justify-center text-2xl font-black shadow-lg border-4 border-amber-400">
+            ?
+          </div>
+          <span id="dice-modifier" class="hidden text-[10px] text-red-400 font-bold mt-0.5 block"></span>
+        </div>
+        <button id="roll-btn" type="button"
+          class="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-900 font-bold disabled:opacity-40 disabled:cursor-not-allowed transition shadow-md">
+          Lempar Dadu
+        </button>
+      </div>
+      <button id="rules-btn" type="button" class="text-xs text-slate-400 underline hover:text-white">Aturan Singkat</button>
+    </header>
+
+    <div class="flex-1 flex flex-col lg:flex-row overflow-hidden">
+      <aside class="lg:w-60 bg-slate-800/80 border-b lg:border-b-0 lg:border-r border-slate-600 p-3 overflow-y-auto board-scroll shrink-0">
+        <h2 class="text-xs uppercase tracking-wider text-slate-500 mb-2 px-1">Pemain</h2>
+        <div id="player-panels" class="space-y-2"></div>
+      </aside>
+
+      <main class="flex-1 overflow-auto board-scroll p-2 lg:p-4 bg-slate-900/50">
+        <div id="game-board" class="relative mx-auto w-full max-w-5xl aspect-[103/50] rounded-2xl overflow-hidden shadow-2xl border-4 border-white/90">
+          <div id="tiles-layer" class="absolute inset-0"></div>
+          <div id="pawns-layer" class="absolute inset-0 pointer-events-none z-10"></div>
+        </div>
+        <p id="move-log" class="text-center text-xs text-slate-400 mt-3 max-w-4xl mx-auto min-h-[1.25rem] px-2"></p>
+      </main>
+    </div>
+  </div>
+
+  <!-- ========== EVENT CARD MODAL ========== -->
+  <div id="event-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+    <div class="bg-slate-800 rounded-2xl max-w-lg w-full border border-amber-500/50 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+      <div class="bg-amber-500/20 px-5 py-3 border-b border-amber-500/30 shrink-0">
+        <span id="event-category" class="text-xs font-bold uppercase text-amber-400"></span>
+        <h3 class="text-lg font-bold text-white mt-1">Kartu Peristiwa</h3>
+      </div>
+      <div class="p-5 overflow-y-auto">
+        <p id="event-question" class="text-slate-200 mb-5 leading-relaxed"></p>
+        <div id="event-options" class="space-y-2"></div>
+        <p id="event-penalty-hint" class="hidden mt-4 text-xs text-red-300/90"></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========== REST AREA MODAL ========== -->
+  <div id="rest-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+    <div class="bg-slate-800 rounded-2xl max-w-md w-full border border-sky-400/50 shadow-2xl p-6">
+      <div class="flex items-center gap-3 mb-3">
+        <img src="Assets/token%201.jpeg" class="w-10 h-10 token-icon" alt="" />
+        <h3 class="text-xl font-bold text-sky-300">Area Istirahat</h3>
+      </div>
+      <p id="rest-message" class="text-slate-300 text-sm mb-6"></p>
+      <div class="flex flex-col gap-2">
+        <button type="button" id="rest-stop-btn"
+          class="w-full py-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-900 font-bold">
+          Berhenti di sini (+2 Energi, buang sisa langkah)
+        </button>
+        <button type="button" id="rest-continue-btn"
+          class="w-full py-3 rounded-xl bg-slate-600 hover:bg-slate-500 font-semibold">
+          Lanjutkan perjalanan
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========== EMERGENCY ENERGY MODAL ========== -->
+  <div id="emergency-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80">
+    <div class="bg-red-900/40 border border-red-500 rounded-2xl max-w-md w-full p-6 text-center">
+      <img src="Assets/token%201.jpeg" class="w-14 h-14 mx-auto mb-3 token-icon" alt="" />
+      <h3 class="text-xl font-bold text-red-300 mb-2">Energi Habis di Perjalanan!</h3>
+      <p class="text-slate-200 text-sm mb-4">Anda dipulihkan ke Area Istirahat terakhir yang dilewati dan menerima <strong>+3 Token Energi</strong>. Sisa langkah dibatalkan.</p>
+      <button type="button" id="emergency-ok-btn" class="px-6 py-2.5 rounded-xl bg-red-500 hover:bg-red-400 font-bold">Lanjutkan</button>
+    </div>
+  </div>
+
+  <!-- ========== SAFETY RESET TOAST ========== -->
+  <div id="safety-toast" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-50 max-w-md w-[calc(100%-2rem)]">
+    <div class="flex items-center gap-3 bg-red-900/90 border border-red-400 rounded-xl px-4 py-3 shadow-xl">
+      <img src="Assets/token%202.jpeg" class="w-10 h-10 token-icon shrink-0" alt="" />
+      <p id="safety-toast-msg" class="text-sm text-white"></p>
+    </div>
+  </div>
+
+  <!-- ========== RULES MODAL ========== -->
+  <div id="rules-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70">
+    <div class="bg-slate-800 rounded-2xl max-w-md w-full p-6 text-sm text-slate-300 max-h-[80vh] overflow-y-auto">
+      <h3 class="text-lg font-bold text-white mb-3">Aturan Singkat</h3>
+      <ul class="list-disc pl-5 space-y-2">
+        <li>Mulai dengan 5 Token Keselamatan & 5 Token Energi.</li>
+        <li>Energi 0: hasil dadu −2; jika langkah akhir ≤ 0 giliran dilewati.</li>
+        <li>Titik Kuning: jawab kartu peristiwa; salah = penalti token.</li>
+        <li>Titik Biru: +2 Energi otomatis; bisa berhenti & buang sisa langkah.</li>
+        <li>Energi 0 di tengah jalan: kembali ke istirahat terakhir (+3 Energi).</li>
+        <li>Keselamatan 0: kembali ke START, isi ulang 5 token.</li>
+        <li>Menang: tepat di FINISH dengan ≥1 Token Keselamatan.</li>
+      </ul>
+      <button type="button" id="rules-close" class="mt-4 w-full py-2 rounded-lg bg-slate-600 font-semibold">Tutup</button>
+    </div>
+  </div>
+
+  <!-- ========== WIN OVERLAY ========== -->
+  <div id="win-overlay" class="hidden fixed inset-0 z-[60] flex items-center justify-center bg-black/80">
+    <div id="confetti-container" class="absolute inset-0 pointer-events-none overflow-hidden"></div>
+    <div class="relative bg-gradient-to-br from-amber-400 to-lime-500 rounded-3xl p-10 text-center shadow-2xl max-w-sm mx-4">
+      <div class="text-6xl mb-4">🏆</div>
+      <h2 class="text-3xl font-black text-slate-900 mb-2">Pemenang!</h2>
+      <p id="winner-text" class="text-slate-800 font-semibold mb-6"></p>
+      <button type="button" id="play-again-btn"
+        class="px-8 py-3 rounded-xl bg-slate-900 text-white font-bold hover:bg-slate-800">
+        Main Lagi
+      </button>
+    </div>
+  </div>
+
+  <script>
+  (function () {
+    'use strict';
+
+    /* ================================================================== */
+    /* LOCAL ASSET PATHS (URL-encoded spaces)                              */
+    /* ================================================================== */
+    const ASSETS = {
+      pawns: [
+        'Assets/pion%201.png',
+        'Assets/pion%202.png',
+        'Assets/pion%203.png',
+        'Assets/pion%204.png',
+      ],
+      energy: 'Assets/token%201.jpeg',
+      safety: 'Assets/token%202.jpeg',
+      board: 'Assets/jalan.jpeg',
+    };
+
+    const PAWN_CLASS = ['pawn-p1', 'pawn-p2', 'pawn-p3', 'pawn-p4'];
+    const PLAYER_COLORS = ['#22c55e', '#3b82f6', '#eab308', '#ec4899'];
+    const MAX_TOKENS = 10;
+
+    const TILE_TYPES = {
+      START: 'start',
+      FINISH: 'finish',
+      NORMAL: 'normal',
+      EVENT: 'event',
+      REST: 'rest',
+    };
+
+    /**
+     * gamePath — linear route START → FINISH aligned to dots on jalan.jpeg.
+     * Layout: left START panel → 6 road modules (3×2) → right FINISH panel.
+     * x/y = % from top-left of #game-board (background-size: 100% 100%).
+     */
+    const gamePath = [
+      { type: TILE_TYPES.START, x: 3.3, y: 83.7, label: 'START' },
+      { type: TILE_TYPES.NORMAL, x: 7.3, y: 83.7 },
+      { type: TILE_TYPES.EVENT, x: 11.6, y: 84.3 },
+      { type: TILE_TYPES.EVENT, x: 17.3, y: 86.3 },
+      { type: TILE_TYPES.EVENT, x: 20.2, y: 86.3 },
+      { type: TILE_TYPES.EVENT, x: 24.1, y: 84.9 },
+      { type: TILE_TYPES.NORMAL, x: 27.8, y: 84.9 },
+      { type: TILE_TYPES.EVENT, x: 32.0, y: 86.5 },
+      { type: TILE_TYPES.EVENT, x: 35.4, y: 86.0 },
+      { type: TILE_TYPES.EVENT, x: 44.3, y: 87.1 },
+      { type: TILE_TYPES.EVENT, x: 52.0, y: 86.7 },
+      { type: TILE_TYPES.REST, x: 55.4, y: 86.7 },
+      { type: TILE_TYPES.EVENT, x: 58.9, y: 86.7 },
+      { type: TILE_TYPES.EVENT, x: 42.2, y: 77.5 },
+      { type: TILE_TYPES.EVENT, x: 31.5, y: 78.1 },
+      { type: TILE_TYPES.EVENT, x: 55.0, y: 78.5 },
+      { type: TILE_TYPES.REST, x: 44.4, y: 72.5 },
+      { type: TILE_TYPES.REST, x: 20.2, y: 71.7 },
+      { type: TILE_TYPES.EVENT, x: 20.2, y: 63.1 },
+      { type: TILE_TYPES.EVENT, x: 20.6, y: 54.6 },
+      { type: TILE_TYPES.EVENT, x: 31.6, y: 45.6 },
+      { type: TILE_TYPES.EVENT, x: 55.2, y: 43.2 },
+      { type: TILE_TYPES.REST, x: 48.4, y: 46.2 },
+      { type: TILE_TYPES.EVENT, x: 44.4, y: 36.3 },
+      { type: TILE_TYPES.EVENT, x: 55.1, y: 38.0 },
+      { type: TILE_TYPES.EVENT, x: 40.1, y: 37.1 },
+      { type: TILE_TYPES.REST, x: 43.1, y: 14.1 },
+      { type: TILE_TYPES.EVENT, x: 40.2, y: 14.3 },
+      { type: TILE_TYPES.EVENT, x: 48.6, y: 14.3 },
+      { type: TILE_TYPES.EVENT, x: 55.0, y: 14.1 },
+      { type: TILE_TYPES.EVENT, x: 63.8, y: 14.1 },
+      { type: TILE_TYPES.EVENT, x: 67.7, y: 22.5 },
+      { type: TILE_TYPES.EVENT, x: 79.0, y: 22.5 },
+      { type: TILE_TYPES.REST, x: 82.3, y: 35.1 },
+      { type: TILE_TYPES.EVENT, x: 78.6, y: 55.0 },
+      { type: TILE_TYPES.EVENT, x: 68.1, y: 78.7 },
+      { type: TILE_TYPES.EVENT, x: 71.7, y: 84.7 },
+      { type: TILE_TYPES.EVENT, x: 78.6, y: 85.5 },
+      { type: TILE_TYPES.EVENT, x: 88.1, y: 62.2 },
+      { type: TILE_TYPES.EVENT, x: 91.8, y: 38.0 },
+      { type: TILE_TYPES.EVENT, x: 92.2, y: 14.7 },
+      { type: TILE_TYPES.NORMAL, x: 95.9, y: 13.5 },
+      { type: TILE_TYPES.FINISH, x: 98.9, y: 8.2, label: 'FINISH' },
+    ];
+
+    const TRACK = gamePath;
+    const FINISH_INDEX = gamePath.length - 1;
+    const REST_INDICES = gamePath.map((t, i) => (t.type === TILE_TYPES.REST ? i : -1)).filter((i) => i >= 0);
+    const PAWN_STEP_MS = 320;
+
+    /* ================================================================== */
+    /* 30 EVENT CARDS — 10 per category                                    */
+    /* penalty: { safety, energy } on wrong answer                        */
+    /* ================================================================== */
+    const EVENT_CARDS = [
+      { cat: 'Pelanggaran Etika', q: 'Apa yang harus dilakukan saat mendahului kendaraan lambat di jalan dua arah?', opts: ['Klakson terus', 'Pastikan jalur aman & tidak melintasi garis kuning', 'Nyalakan lampu tinggi ke arah depan', 'Mendekat sangat erat'], correct: 1, penalty: { safety: 1, energy: 0 } },
+      { cat: 'Pelanggaran Etika', q: 'Berkendara sambil menggunakan ponsel tanpa handsfree termasuk...', opts: ['Perilaku sopan', 'Pelanggaran etika & membahayakan', 'Diperbolehkan di jalan sepi', 'Hanya dilarang di tol'], correct: 1, penalty: { safety: 1, energy: 1 } },
+      { cat: 'Pelanggaran Etika', q: 'Membuang sampah dari kendaraan ke jalan adalah...', opts: ['Tidak masalah', 'Merusak lingkungan & etika berkendara', 'Wajib dilakukan', 'Hanya di jalan tol'], correct: 1, penalty: { safety: 1, energy: 0 } },
+      { cat: 'Pelanggaran Etika', q: 'Saat antre panjang, menyalip dari jalur berlawanan tanpa jarak aman adalah...', opts: ['Etis jika terburu-buru', 'Tidak etis & berbahaya', 'Diperbolehkan motor', 'Wajib untuk bus'], correct: 1, penalty: { safety: 2, energy: 0 } },
+      { cat: 'Pelanggaran Etika', q: 'Menghina pengendara lain di jalan (road rage) dapat...', opts: ['Menyelesaikan masalah', 'Memicu kecelakaan & konflik', 'Meningkatkan keselamatan', 'Diabaikan polisi'], correct: 1, penalty: { safety: 1, energy: 1 } },
+      { cat: 'Pelanggaran Etika', q: 'Memberi isyarat terima kasih setelah diberi jalan adalah...', opts: ['Tidak perlu', 'Bentuk etika positif di jalan', 'Hanya untuk truk', 'Melanggar aturan'], correct: 1, penalty: { safety: 0, energy: 1 } },
+      { cat: 'Pelanggaran Etika', q: 'Parkir di trotoar sehingga pejalan kaki terpaksa ke jalan adalah...', opts: ['Etis jika sebentar', 'Tidak etis & membahayakan pejalan kaki', 'Wajib untuk motor', 'Diperbolehkan malam'], correct: 1, penalty: { safety: 1, energy: 0 } },
+      { cat: 'Pelanggaran Etika', q: 'Menggunakan knalpot bising untuk menakuti pengendara lain termasuk...', opts: ['Hiburan', 'Gangguan & pelanggaran etika', 'Wajib motor sport', 'Aman di perkotaan'], correct: 1, penalty: { safety: 1, energy: 1 } },
+      { cat: 'Pelanggaran Etika', q: 'Tidak memberi jalan pada ambulans yang bersirine adalah...', opts: ['Opsional', 'Pelanggaran etika berat', 'Hanya di tol', 'Boleh jika macet'], correct: 1, penalty: { safety: 2, energy: 0 } },
+      { cat: 'Pelanggaran Etika', q: 'Berkendara di bahu jalan untuk menyalip antrean adalah...', opts: ['Trik efektif', 'Tidak etis & ilegal', 'Khusus ojek', 'Diperbolehkan hujan'], correct: 1, penalty: { safety: 1, energy: 1 } },
+
+      { cat: 'Insiden Jalan', q: 'Jika ban pecah saat kecepatan sedang, langkah pertama adalah...', opts: ['Rem mendadak kuat', 'Pegang setir erat, kurangi kecepatan bertahap', 'Langsung berhenti di lajur', 'Keluar kendaraan'], correct: 1, penalty: { safety: 1, energy: 1 } },
+      { cat: 'Insiden Jalan', q: 'Setelah kecelakaan ringan tanpa korban, yang wajib dilakukan adalah...', opts: ['Kabur cepat', 'Amankan lokasi & dokumentasi untuk asuransi', 'Tinggalkan kendaraan di tengah', 'Bertengkar di jalan'], correct: 1, penalty: { safety: 1, energy: 0 } },
+      { cat: 'Insiden Jalan', q: 'Aquaplaning terjadi ketika...', opts: ['Mesin panas', 'Ban kehilangan kontak karena genangan air', 'Rem aus', 'AC mati'], correct: 1, penalty: { safety: 1, energy: 0 } },
+      { cat: 'Insiden Jalan', q: 'Jika kendaraan terbalik (simulasi), prioritas setelah tenang adalah...', opts: ['Langsung nyalakan api', 'Evaluasi cedera & panggil bantuan', 'Selfie dulu', 'Dorong sendiri'], correct: 1, penalty: { safety: 2, energy: 0 } },
+      { cat: 'Insiden Jalan', q: 'Menabrak hewan kecil di jalan, tindakan terbaik adalah...', opts: ['Tinggalkan tanpa berhenti', 'Hentikan aman & periksa kondisi jika memungkinkan', 'Percepat', 'Belok tiba-tiba tanpa lihat'], correct: 1, penalty: { safety: 1, energy: 0 } },
+      { cat: 'Insiden Jalan', q: 'Kabut tebal menyebabkan jarak pandang pendek. Anda harus...', opts: ['Gunakan lampu tinggi', 'Kurangi kecepatan & gunakan lampu rendah', 'Tetap kecepatan normal', 'Matikan lampu'], correct: 1, penalty: { safety: 1, energy: 1 } },
+      { cat: 'Insiden Jalan', q: 'Jika mesin mati di persimpangan, pertama kali...', opts: ['Turun tanpa aman', 'Nyalakan lampu hazard & dorong ke tepi jika aman', 'Terus di tengah', 'Klakson panjang'], correct: 1, penalty: { safety: 1, energy: 0 } },
+      { cat: 'Insiden Jalan', q: 'Korsleting listrik pada mobil listrik, yang TIDAK boleh dilakukan...', opts: ['Menelepon pemadam', 'Menyiram air ke baterai tanpa prosedur', 'Menjauhi kendaraan', 'Mengikuti instruksi petugas'], correct: 1, penalty: { safety: 2, energy: 1 } },
+      { cat: 'Insiden Jalan', q: 'Menghindari lubang besar tiba-tiba sebaiknya dengan...', opts: ['Setir mendadak ekstrem', 'Rem & setir halus jika masih aman', 'Menutup mata', 'Maju lebih cepat'], correct: 1, penalty: { safety: 1, energy: 0 } },
+      { cat: 'Insiden Jalan', q: 'Saat terjadi kecelakaan berantai, posisi aman adalah...', opts: ['Di antara kendaraan', 'Di tepi jalan / trotoar', 'Di lajur tengah', 'Di depan truk'], correct: 1, penalty: { safety: 1, energy: 1 } },
+
+      { cat: 'Edukasi Rambu', q: 'Rambu segitiga merah-putih dengan simbol penyeberangan artinya...', opts: ['Dilarang berhenti', 'Waspada penyeberang jalan', 'Parkir', 'Jalan satu arah'], correct: 1, penalty: { safety: 1, energy: 0 } },
+      { cat: 'Edukasi Rambu', q: 'Lingkaran biru dengan panah putih menunjukkan...', opts: ['Larangan', 'Perintah arah wajib', 'Peringatan', 'Informasi wisata'], correct: 1, penalty: { safety: 0, energy: 1 } },
+      { cat: 'Edukasi Rambu', q: 'Rambu lingkaran merah dengan garis horizontal artinya...', opts: ['Dilarang masuk', 'Dilarang berhenti (Stop larangan)', 'Wajib belok', 'Zona sekolah'], correct: 1, penalty: { safety: 1, energy: 0 } },
+      { cat: 'Edukasi Rambu', q: 'Rambu kuning segitiga dengan tikungan artinya...', opts: ['Jalan lurus wajib', 'Peringatan ada tikungan', 'Akhir jalan', 'Zona parkir'], correct: 1, penalty: { safety: 1, energy: 0 } },
+      { cat: 'Edukasi Rambu', q: 'Marka jalan putus-putus putih di tengah dapat dilintasi untuk...', opts: ['Parkir', 'Menyalip jika aman', 'Berhenti darurat saja', 'Tidak boleh apa pun'], correct: 1, penalty: { safety: 0, energy: 1 } },
+      { cat: 'Edukasi Rambu', q: 'Lampu merah menyala, Anda harus...', opts: ['Melaju pelan', 'Berhenti sebelum garis berhenti', 'Klakson', 'Belok kiri bebas'], correct: 1, penalty: { safety: 1, energy: 0 } },
+      { cat: 'Edukasi Rambu', q: 'Rambu "Yield" (berikan jalan) berarti...', opts: ['Berhenti wajib selalu', 'Siap berhenti & beri prioritas', 'Prioritas utama', 'Dilarang belok'], correct: 1, penalty: { safety: 1, energy: 0 } },
+      { cat: 'Edukasi Rambu', q: 'Zona sekolah biasanya ditandai rambu dan...', opts: ['Kecepatan tinggi', 'Batas kecepatan rendah', 'Larangan klakson total', 'Jalan tol'], correct: 1, penalty: { safety: 1, energy: 1 } },
+      { cat: 'Edukasi Rambu', q: 'Rambu biru persegi panjang dengan "P" artinya...', opts: ['Peringatan', 'Informasi parkir', 'Larangan', 'Jalan licin'], correct: 1, penalty: { safety: 0, energy: 1 } },
+      { cat: 'Edukasi Rambu', q: 'Garis kuning ganda di tengah jalan artinya...', opts: ['Boleh salip bebas', 'Dilarang melintasi untuk menyalip', 'Jalur bus saja', 'Parkir darurat'], correct: 1, penalty: { safety: 1, energy: 0 } },
+    ];
+
+    /* ================================================================== */
+    /* GAME STATE                                                          */
+    /* ================================================================== */
+    let state = createInitialState();
+
+    function createInitialState() {
+      return {
+        players: [],
+        currentPlayerIndex: 0,
+        phase: 'idle',
+        diceValue: null,
+        rawDiceValue: null,
+        stepsRemaining: 0,
+        usedCards: new Set(),
+        pendingRestIndex: null,
+        crossedRestThisTurn: false,
+        haltMovement: false,
+        inputLocked: false,
+      };
+    }
+
+    function createPlayer(name, index) {
+      return {
+        id: index,
+        name,
+        position: 0,
+        safety: 5,
+        energy: 5,
+        lastRestIndex: REST_INDICES[0] ?? 0,
+        color: PLAYER_COLORS[index],
+        _restBonusAt: null,
+      };
+    }
+
+    const $ = (sel) => document.querySelector(sel);
+    const setupScreen = $('#setup-screen');
+    const gameScreen = $('#game-screen');
+    const nameInputs = $('#name-inputs');
+    const playerPanels = $('#player-panels');
+    const tilesLayer = $('#tiles-layer');
+    const pawnsLayer = $('#pawns-layer');
+    const turnIndicator = $('#turn-indicator');
+    const phaseLabel = $('#phase-label');
+    const energyWarning = $('#energy-warning');
+    const diceDisplay = $('#dice-display');
+    const diceModifier = $('#dice-modifier');
+    const rollBtn = $('#roll-btn');
+    const moveLog = $('#move-log');
+    const eventModal = $('#event-modal');
+    const restModal = $('#rest-modal');
+    const emergencyModal = $('#emergency-modal');
+    const safetyToast = $('#safety-toast');
+    const winOverlay = $('#win-overlay');
+
+    let selectedPlayerCount = 2;
+
+    /* ================================================================== */
+    /* SETUP                                                               */
+    /* ================================================================== */
+    function renderNameInputs() {
+      nameInputs.innerHTML = '';
+      for (let i = 0; i < selectedPlayerCount; i++) {
+        const div = document.createElement('div');
+        div.innerHTML = `
+          <label class="text-xs text-slate-400">Pemain ${i + 1}</label>
+          <input type="text" data-player="${i}" value="Pemain ${i + 1}"
+            class="w-full mt-1 px-3 py-2 rounded-lg bg-slate-700 border border-slate-600 text-white focus:border-lime-500 outline-none" />`;
+        nameInputs.appendChild(div);
+      }
+    }
+
+    document.querySelectorAll('.count-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        selectedPlayerCount = parseInt(btn.dataset.count, 10);
+        document.querySelectorAll('.count-btn').forEach((b) => {
+          b.classList.toggle('border-lime-500', b === btn);
+          b.classList.toggle('bg-lime-500/20', b === btn);
+          b.classList.toggle('border-slate-600', b !== btn);
+        });
+        renderNameInputs();
+      });
+    });
+
+    $('#start-game-btn').addEventListener('click', () => {
+      const inputs = nameInputs.querySelectorAll('input');
+      state = createInitialState();
+      state.players = Array.from(inputs).map((inp, i) =>
+        createPlayer(inp.value.trim() || `Pemain ${i + 1}`, i)
+      );
+      setupScreen.classList.add('hidden');
+      gameScreen.classList.remove('hidden');
+      buildBoard();
+      renderPlayerPanels();
+      updateUI();
+      log('Permainan dimulai! Giliran ' + state.players[0].name + '.');
+    });
+
+    $('#play-again-btn').addEventListener('click', () => {
+      winOverlay.classList.add('hidden');
+      gameScreen.classList.add('hidden');
+      setupScreen.classList.remove('hidden');
+    });
+
+    $('#rules-btn').addEventListener('click', () => $('#rules-modal').classList.remove('hidden'));
+    $('#rules-close').addEventListener('click', () => $('#rules-modal').classList.add('hidden'));
+
+    renderNameInputs();
+
+    /* ================================================================== */
+    /* BOARD RENDERING                                                     */
+    /* ================================================================== */
+    function tileColorClass(type) {
+      switch (type) {
+        case TILE_TYPES.EVENT: return 'bg-tileYellow border-amber-600';
+        case TILE_TYPES.REST: return 'bg-tileBlue border-sky-600';
+        case TILE_TYPES.START:
+        case TILE_TYPES.FINISH: return 'bg-white border-slate-400 ring-2 ring-amber-400';
+        default: return 'bg-tileWhite border-slate-300';
+      }
+    }
+
+    function buildBoard() {
+      tilesLayer.innerHTML = '';
+      pawnsLayer.innerHTML = '';
+
+      gamePath.forEach((tile, index) => {
+        const el = document.createElement('div');
+        el.className = `tile-dot absolute -translate-x-1/2 -translate-y-1/2 rounded-full ${tileColorClass(tile.type)}`;
+        el.style.left = `${tile.x}%`;
+        el.style.top = `${tile.y}%`;
+        el.dataset.index = index;
+        if (tile.label) el.title = tile.label;
+        if (tile.type === TILE_TYPES.REST) el.title = 'Area Istirahat';
+        tilesLayer.appendChild(el);
+      });
+
+      state.players.forEach((p, i) => {
+        const pawn = document.createElement('img');
+        pawn.src = ASSETS.pawns[i];
+        pawn.alt = p.name;
+        pawn.className = `pawn-img absolute w-9 h-9 sm:w-11 sm:h-11 object-contain transition-all duration-300 ${PAWN_CLASS[i]}`;
+        pawn.id = `pawn-${i}`;
+        pawn.style.zIndex = 20 + i;
+        pawnsLayer.appendChild(pawn);
+      });
+
+      positionAllPawns(true);
+    }
+
+    /** Pixel offset when multiple pawns share one dot. */
+    function pawnOffset(playerIndex, tileIndex) {
+      const idx = tileIndex ?? state.players[playerIndex]?.position ?? 0;
+      const onTile = state.players
+        .map((pl, i) => ({ i, pos: pl.position }))
+        .filter((pl) => pl.pos === idx)
+        .sort((a, b) => a.i - b.i);
+      const slot = onTile.findIndex((pl) => pl.i === playerIndex);
+      const offsets = [
+        { x: -7, y: -3 },
+        { x: 7, y: -3 },
+        { x: -7, y: 6 },
+        { x: 7, y: 6 },
+      ];
+      return offsets[slot >= 0 ? slot : playerIndex] || { x: 0, y: 0 };
+    }
+
+    function applyPawnCoords(pawn, tile, playerIndex, tileIndex) {
+      const off = pawnOffset(playerIndex, tileIndex);
+      pawn.style.left = `calc(${tile.x}% + ${off.x}px)`;
+      pawn.style.top = `calc(${tile.y}% + ${off.y}px)`;
+    }
+
+    /** Instantly place pawn (no transition). */
+    function positionPawn(playerIndex, instant) {
+      const p = state.players[playerIndex];
+      const pawn = document.getElementById(`pawn-${playerIndex}`);
+      const tile = gamePath[p.position];
+      if (!pawn || !tile) return;
+
+      if (instant) {
+        pawn.style.transition = 'none';
+        applyPawnCoords(pawn, tile, playerIndex, p.position);
+        void pawn.offsetWidth;
+        pawn.style.transition = '';
+      } else {
+        applyPawnCoords(pawn, tile, playerIndex, p.position);
+      }
+    }
+
+    /** Glide pawn to gamePath[tileIndex]; resolves after CSS transition. */
+    function animatePawnStep(playerIndex, tileIndex) {
+      return new Promise((resolve) => {
+        const pawn = document.getElementById(`pawn-${playerIndex}`);
+        const tile = gamePath[tileIndex];
+        if (!pawn || !tile) {
+          resolve();
+          return;
+        }
+
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          pawn.removeEventListener('transitionend', onTransitionEnd);
+          resolve();
+        };
+
+        const onTransitionEnd = (e) => {
+          if (e.target === pawn && (e.propertyName === 'left' || e.propertyName === 'top')) finish();
+        };
+
+        pawn.addEventListener('transitionend', onTransitionEnd);
+        applyPawnCoords(pawn, tile, playerIndex, tileIndex);
+        setTimeout(finish, PAWN_STEP_MS + 80);
+      });
+    }
+
+    function positionAllPawns(instant) {
+      state.players.forEach((_, i) => positionPawn(i, instant));
+      highlightActiveTiles();
+    }
+
+    function highlightActiveTiles() {
+      tilesLayer.querySelectorAll('.tile-dot').forEach((el) => {
+        const idx = parseInt(el.dataset.index, 10);
+        const active = state.players.some((pl) => pl.position === idx);
+        el.classList.toggle('active-tile', active);
+      });
+    }
+
+    /* ================================================================== */
+    /* PLAYER PANELS                                                       */
+    /* ================================================================== */
+    function renderPlayerPanels() {
+      playerPanels.innerHTML = state.players.map((p, i) => `
+        <div id="panel-${i}" class="rounded-xl p-3 border-2 transition-all ${i === state.currentPlayerIndex ? 'border-lime-400 bg-lime-500/10' : 'border-slate-600 bg-slate-700/50'}">
+          <div class="flex items-center gap-2 mb-2">
+            <img src="${ASSETS.pawns[i]}" class="w-8 h-8 object-contain ${PAWN_CLASS[i]}" alt="" />
+            <span class="font-bold text-sm truncate" style="color:${p.color}">${escapeHtml(p.name)}</span>
+          </div>
+          <div class="flex items-center justify-between text-xs mb-1">
+            <span class="flex items-center gap-1.5" title="Token Keselamatan">
+              <img src="${ASSETS.safety}" class="token-icon w-6 h-6" alt="Keselamatan" />
+              <span id="safety-${i}" class="font-bold text-base">${p.safety}</span>
+            </span>
+            <span class="flex items-center gap-1.5" title="Token Energi">
+              <img src="${ASSETS.energy}" class="token-icon w-6 h-6" alt="Energi" />
+              <span id="energy-${i}" class="font-bold text-base">${p.energy}</span>
+            </span>
+          </div>
+          <div class="text-[10px] text-slate-400">Posisi: <span id="pos-${i}">${tileLabel(p.position)}</span></div>
+        </div>
+      `).join('');
+    }
+
+    function tileLabel(pos) {
+      if (pos === 0) return 'START';
+      if (pos === FINISH_INDEX) return 'FINISH';
+      const t = TRACK[pos]?.type;
+      if (t === TILE_TYPES.REST) return 'Area Istirahat';
+      if (t === TILE_TYPES.EVENT) return 'Titik Kuning';
+      return 'Titik Putih';
+    }
+
+    function refreshPanelTokens(animateIdx) {
+      state.players.forEach((p, i) => {
+        const s = document.getElementById(`safety-${i}`);
+        const e = document.getElementById(`energy-${i}`);
+        const pos = document.getElementById(`pos-${i}`);
+        if (s) s.textContent = p.safety;
+        if (e) e.textContent = p.energy;
+        if (pos) pos.textContent = tileLabel(p.position);
+        if (animateIdx === i) {
+          s?.classList.add('animate-token-pulse');
+          e?.classList.add('animate-token-pulse');
+          setTimeout(() => {
+            s?.classList.remove('animate-token-pulse');
+            e?.classList.remove('animate-token-pulse');
+          }, 700);
+        }
+        const panel = document.getElementById(`panel-${i}`);
+        if (panel) {
+          const active = i === state.currentPlayerIndex;
+          panel.classList.toggle('border-lime-400', active);
+          panel.classList.toggle('bg-lime-500/10', active);
+          panel.classList.toggle('border-slate-600', !active);
+          panel.classList.toggle('bg-slate-700/50', !active);
+        }
+      });
+    }
+
+    function escapeHtml(s) {
+      const d = document.createElement('div');
+      d.textContent = s;
+      return d.innerHTML;
+    }
+
+    /* ================================================================== */
+    /* UI & TURN                                                           */
+    /* ================================================================== */
+    function currentPlayer() {
+      return state.players[state.currentPlayerIndex];
+    }
+
+    function updateUI() {
+      const cp = currentPlayer();
+      turnIndicator.textContent = `Giliran: ${cp.name}`;
+      phaseLabel.textContent = phaseText();
+
+      if (cp.energy <= 0 && state.phase === 'idle') {
+        energyWarning.classList.remove('hidden');
+        energyWarning.textContent = '⚡ Energi 0 — dadu akan dikurangi 2';
+      } else {
+        energyWarning.classList.add('hidden');
+      }
+
+      refreshPanelTokens();
+      highlightActiveTiles();
+
+      rollBtn.disabled = state.phase !== 'idle' || state.inputLocked;
+      rollBtn.textContent = state.phase === 'rolling' ? 'Mengocok...' : 'Lempar Dadu';
+
+      if (state.diceValue != null && state.phase !== 'rolling') {
+        diceDisplay.textContent = state.diceValue;
+        if (state.rawDiceValue != null && state.rawDiceValue !== state.diceValue) {
+          diceModifier.classList.remove('hidden');
+          diceModifier.textContent = `${state.rawDiceValue} − 2`;
+          diceDisplay.classList.add('dice-penalty');
+        } else {
+          diceModifier.classList.add('hidden');
+          diceDisplay.classList.remove('dice-penalty');
+        }
+      } else if (state.phase === 'idle') {
+        diceDisplay.textContent = '?';
+        diceModifier.classList.add('hidden');
+        diceDisplay.classList.remove('dice-penalty');
+      }
+    }
+
+    function phaseText() {
+      const map = {
+        idle: 'Siap lempar dadu',
+        rolling: 'Mengocok dadu...',
+        moving: 'Bergerak di papan...',
+        event: 'Kartu peristiwa',
+        rest: 'Area istirahat',
+        emergency: 'Pemulihan darurat',
+        ended: 'Permainan selesai',
+      };
+      return map[state.phase] || '';
+    }
+
+    function log(msg) {
+      moveLog.textContent = msg;
+    }
+
+    function lockInput(v) {
+      state.inputLocked = v;
+      updateUI();
+    }
+
+    rollBtn.addEventListener('click', onRollDice);
+
+    async function onRollDice() {
+      if (state.phase !== 'idle' || state.inputLocked) return;
+      const player = currentPlayer();
+
+      state.phase = 'rolling';
+      lockInput(true);
+      diceDisplay.classList.add('animate-dice-shake');
+
+      let ticks = 0;
+      const anim = setInterval(() => {
+        diceDisplay.textContent = 1 + Math.floor(Math.random() * 6);
+        ticks++;
+        if (ticks >= 12) {
+          clearInterval(anim);
+          diceDisplay.classList.remove('animate-dice-shake');
+          finishRoll(player);
+        }
+      }, 55);
+    }
+
+    function finishRoll(player) {
+      const raw = 1 + Math.floor(Math.random() * 6);
+      let final = raw;
+      if (player.energy <= 0) final = raw - 2;
+
+      state.rawDiceValue = raw;
+      state.diceValue = final;
+      diceDisplay.textContent = final;
+      updateUI();
+
+      if (final <= 0) {
+        log(`${player.name} tidak dapat bergerak (langkah ≤ 0). Giliran berikutnya.`);
+        state.phase = 'idle';
+        state.diceValue = null;
+        state.rawDiceValue = null;
+        lockInput(false);
+        endTurn();
+        return;
+      }
+
+      state.stepsRemaining = final;
+      state.crossedRestThisTurn = false;
+      state.haltMovement = false;
+      player._restBonusAt = null;
+      state.phase = 'moving';
+      const penMsg = player.energy <= 0 ? ` (dadu ${raw} − 2)` : '';
+      log(`${player.name} mendapat ${final} langkah${penMsg}.`);
+      lockInput(false);
+      moveStepByStep();
+    }
+
+    /* ================================================================== */
+    /* MOVEMENT                                                            */
+    /* ================================================================== */
+    async function moveStepByStep() {
+      const player = currentPlayer();
+      if (state.haltMovement || state.phase === 'ended') return;
+
+      if (state.stepsRemaining <= 0) {
+        await resolveLanding(player);
+        return;
+      }
+
+      const nextPos = player.position + 1;
+
+      if (nextPos > FINISH_INDEX) {
+        log(`${player.name} melebihi FINISH — harus mendarat tepat di kotak akhir!`);
+        state.stepsRemaining = 0;
+        finishMovementTurn();
+        return;
+      }
+
+      const isRest = TRACK[nextPos].type === TILE_TYPES.REST;
+      const willLandOnRest = state.stepsRemaining === 1 && isRest;
+
+      if (isRest && state.stepsRemaining > 1 && !state.crossedRestThisTurn) {
+        await offerRestChoice(nextPos, true);
+        if (state.haltMovement) return;
+      }
+
+      player.position = nextPos;
+
+      if (isRest) {
+        applyRestBonus(player, nextPos);
+      }
+
+      state.stepsRemaining--;
+      await animatePawnStep(state.currentPlayerIndex, nextPos);
+      highlightActiveTiles();
+      refreshPanelTokens();
+
+      log(`${player.name} → ${tileLabel(player.position)} (${state.stepsRemaining} langkah tersisa)`);
+
+      if (player.energy <= 0 && state.stepsRemaining > 0) {
+        await handleEmergencyRecovery(player);
+        return;
+      }
+
+      await delay(60);
+
+      if (state.stepsRemaining > 0) {
+        moveStepByStep();
+      } else {
+        if (willLandOnRest && !state.crossedRestThisTurn) {
+          await offerRestChoice(player.position, false);
+          if (state.haltMovement) return;
+        }
+        await resolveLanding(player);
+      }
+    }
+
+    async function resolveLanding(player) {
+      const tile = TRACK[player.position];
+
+      if (tile.type === TILE_TYPES.EVENT) {
+        await showEventCard(player);
+        return;
+      }
+
+      if (tile.type === TILE_TYPES.FINISH) {
+        tryWin(player);
+        return;
+      }
+
+      checkSafetyDepletion(player);
+      if (state.phase === 'ended') return;
+
+      finishMovementTurn();
+    }
+
+    function finishMovementTurn() {
+      state.phase = 'idle';
+      state.diceValue = null;
+      state.rawDiceValue = null;
+      endTurn();
+    }
+
+    function applyRestBonus(player, restIndex) {
+      if (TRACK[restIndex]?.type !== TILE_TYPES.REST) return;
+      if (player._restBonusAt === restIndex) return;
+      player._restBonusAt = restIndex;
+      player.energy = Math.min(MAX_TOKENS, player.energy + 2);
+      player.lastRestIndex = restIndex;
+      log(`${player.name} +2 Token Energi (Area Istirahat).`);
+      refreshPanelTokens(player.id);
+    }
+
+    function offerRestChoice(restIndex, isPassing) {
+      return new Promise((resolve) => {
+        if (state.stepsRemaining <= 0 && isPassing) {
+          resolve();
+          return;
+        }
+
+        state.phase = 'rest';
+        state.pendingRestIndex = restIndex;
+        const player = currentPlayer();
+
+        $('#rest-message').textContent = isPassing
+          ? `${player.name}, Anda melintasi Area Istirahat. Berhenti di sini? (+2 Energi saat singgah; sisa ${state.stepsRemaining} langkah dibuang.)`
+          : `${player.name} mendarat di Area Istirahat (+2 Energi sudah diterima). Berhenti dan akhiri giliran? (sisa ${state.stepsRemaining} langkah dibuang)`;
+
+        restModal.classList.remove('hidden');
+        lockInput(true);
+
+        const stopBtn = $('#rest-stop-btn');
+        const contBtn = $('#rest-continue-btn');
+
+        const onStop = async () => {
+          cleanup();
+          state.haltMovement = true;
+          player.position = restIndex;
+          applyRestBonus(player, restIndex);
+          state.stepsRemaining = 0;
+          await animatePawnStep(state.currentPlayerIndex, restIndex);
+          highlightActiveTiles();
+          restModal.classList.add('hidden');
+          log(`${player.name} berhenti di Area Istirahat.`);
+          lockInput(false);
+          checkSafetyDepletion(player);
+          if (state.phase !== 'ended') finishMovementTurn();
+          resolve();
+        };
+
+        const onContinue = () => {
+          cleanup();
+          restModal.classList.add('hidden');
+          state.crossedRestThisTurn = true;
+          state.phase = 'moving';
+          lockInput(false);
+          if (state.stepsRemaining > 0) {
+            moveStepByStep();
+          } else {
+            resolveLanding(player).then(resolve);
+          }
+          resolve();
+        };
+
+        function cleanup() {
+          stopBtn.removeEventListener('click', onStop);
+          contBtn.removeEventListener('click', onContinue);
+        }
+
+        stopBtn.addEventListener('click', onStop);
+        contBtn.addEventListener('click', onContinue);
+      });
+    }
+
+    async function handleEmergencyRecovery(player) {
+      state.phase = 'emergency';
+      lockInput(true);
+      emergencyModal.classList.remove('hidden');
+
+      return new Promise((resolve) => {
+        $('#emergency-ok-btn').onclick = () => {
+          emergencyModal.classList.add('hidden');
+          const restIdx = findLastRestIndex(player);
+          player.position = restIdx;
+          player.energy = Math.min(MAX_TOKENS, player.energy + 3);
+          player.lastRestIndex = restIdx;
+          state.stepsRemaining = 0;
+          positionPawn(state.currentPlayerIndex, true);
+          refreshPanelTokens(player.id);
+          log(`${player.name} dipulihkan ke Area Istirahat (+3 Energi).`);
+          lockInput(false);
+          finishMovementTurn();
+          resolve();
+        };
+      });
+    }
+
+    function findLastRestIndex(player) {
+      if (REST_INDICES.includes(player.lastRestIndex)) return player.lastRestIndex;
+      const passed = REST_INDICES.filter((r) => r <= player.position);
+      if (passed.length) return passed[passed.length - 1];
+      return REST_INDICES[0] ?? 0;
+    }
+
+    /* ================================================================== */
+    /* EVENT CARDS                                                         */
+    /* ================================================================== */
+    function drawRandomCard() {
+      const available = EVENT_CARDS.map((_, i) => i).filter((i) => !state.usedCards.has(i));
+      if (available.length === 0) {
+        state.usedCards.clear();
+        return Math.floor(Math.random() * EVENT_CARDS.length);
+      }
+      const pick = available[Math.floor(Math.random() * available.length)];
+      state.usedCards.add(pick);
+      return pick;
+    }
+
+    function showEventCard(player) {
+      return new Promise((resolve) => {
+        state.phase = 'event';
+        lockInput(true);
+        const cardIdx = drawRandomCard();
+        const card = EVENT_CARDS[cardIdx];
+
+        $('#event-category').textContent = card.cat;
+        $('#event-question').textContent = card.q;
+        const hint = $('#event-penalty-hint');
+        const parts = [];
+        if (card.penalty.safety) parts.push(`−${card.penalty.safety} Keselamatan`);
+        if (card.penalty.energy) parts.push(`−${card.penalty.energy} Energi`);
+        if (parts.length) {
+          hint.textContent = `Jawaban salah: ${parts.join(', ')}`;
+          hint.classList.remove('hidden');
+        } else {
+          hint.classList.add('hidden');
+        }
+
+        const optsEl = $('#event-options');
+        optsEl.innerHTML = '';
+
+        card.opts.forEach((text, i) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'w-full text-left px-4 py-3 rounded-xl bg-slate-700 hover:bg-slate-600 border border-slate-500 text-sm transition disabled:opacity-60';
+          btn.textContent = `${String.fromCharCode(65 + i)}. ${text}`;
+          btn.addEventListener('click', () => {
+            optsEl.querySelectorAll('button').forEach((b) => (b.disabled = true));
+            const correct = i === card.correct;
+            if (correct) {
+              btn.classList.add('!bg-lime-600', '!border-lime-400');
+              log(`${player.name}: Jawaban benar! Token aman.`);
+            } else {
+              btn.classList.add('!bg-red-700', '!border-red-400');
+              applyPenalty(player, card.penalty);
+              log(`${player.name}: Salah — ${parts.join(', ') || 'penalti'}.`);
+            }
+            setTimeout(() => {
+              eventModal.classList.add('hidden');
+              checkSafetyDepletion(player);
+              if (state.phase === 'ended') {
+                resolve();
+                return;
+              }
+              if (player.position === FINISH_INDEX && player.safety >= 1) {
+                tryWin(player);
+                resolve();
+                return;
+              }
+              lockInput(false);
+              finishMovementTurn();
+              resolve();
+            }, 850);
+          });
+          optsEl.appendChild(btn);
+        });
+
+        eventModal.classList.remove('hidden');
+      });
+    }
+
+    function applyPenalty(player, penalty) {
+      if (penalty.safety) player.safety = Math.max(0, player.safety - penalty.safety);
+      if (penalty.energy) player.energy = Math.max(0, player.energy - penalty.energy);
+      refreshPanelTokens(player.id);
+    }
+
+    /* ================================================================== */
+    /* SAFETY & WIN                                                        */
+    /* ================================================================== */
+    function checkSafetyDepletion(player) {
+      if (player.safety <= 0) {
+        player.position = 0;
+        player.safety = 5;
+        player._restBonusAt = null;
+        positionPawn(player.id, true);
+        refreshPanelTokens(player.id);
+        showSafetyToast(`${player.name}: Token Keselamatan habis — kembali ke START (isi ulang 5).`);
+        log(`${player.name}: Token Keselamatan habis — kembali ke START.`);
+      }
+    }
+
+    function showSafetyToast(msg) {
+      $('#safety-toast-msg').textContent = msg;
+      safetyToast.classList.remove('hidden');
+      setTimeout(() => safetyToast.classList.add('hidden'), 3500);
+    }
+
+    function tryWin(player) {
+      if (player.position === FINISH_INDEX && player.safety >= 1) {
+        state.phase = 'ended';
+        lockInput(true);
+        showWin(player);
+      } else if (player.position === FINISH_INDEX && player.safety < 1) {
+        log(`${player.name} di FINISH tanpa Token Keselamatan — belum menang.`);
+        player.position = Math.max(0, FINISH_INDEX - 1);
+        positionPawn(player.id, true);
+        finishMovementTurn();
+      }
+    }
+
+    function showWin(player) {
+      $('#winner-text').textContent =
+        `${player.name} menang! ${player.safety} Token Keselamatan & ${player.energy} Token Energi tersisa.`;
+      winOverlay.classList.remove('hidden');
+      spawnConfetti();
+    }
+
+    function spawnConfetti() {
+      const container = $('#confetti-container');
+      container.innerHTML = '';
+      const colors = ['#fbbf24', '#22c55e', '#3b82f6', '#ec4899', '#fff'];
+      for (let i = 0; i < 48; i++) {
+        const c = document.createElement('div');
+        c.className = 'absolute w-2 h-2 rounded-sm animate-confetti';
+        c.style.left = `${Math.random() * 100}%`;
+        c.style.top = `${15 + Math.random() * 25}%`;
+        c.style.background = colors[i % colors.length];
+        c.style.animationDelay = `${Math.random() * 0.6}s`;
+        container.appendChild(c);
+      }
+    }
+
+    function endTurn() {
+      if (state.phase === 'ended') return;
+      state.currentPlayerIndex = (state.currentPlayerIndex + 1) % state.players.length;
+      state.phase = 'idle';
+      const np = currentPlayer();
+      if (np) np._restBonusAt = null;
+      updateUI();
+      log(`Giliran ${np.name}.`);
+    }
+
+    function delay(ms) {
+      return new Promise((r) => setTimeout(r, ms));
+    }
+
+  })();
+  </script>
+</body>
+</html>
